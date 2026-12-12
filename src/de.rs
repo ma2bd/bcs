@@ -53,7 +53,7 @@ where
     T: Deserialize<'a>,
 {
     if limit > crate::MAX_CONTAINER_DEPTH {
-        return Err(Error::NotSupported("limit exceeds the max allowed depth"));
+        return Err(Error::not_supported("limit exceeds the max allowed depth"));
     }
     let mut deserializer = Deserializer::new(bytes, limit);
     let t = T::deserialize(&mut deserializer)?;
@@ -79,7 +79,7 @@ where
     T: DeserializeSeed<'a>,
 {
     if limit > crate::MAX_CONTAINER_DEPTH {
-        return Err(Error::NotSupported("limit exceeds the max allowed depth"));
+        return Err(Error::not_supported("limit exceeds the max allowed depth"));
     }
     let mut deserializer = Deserializer::new(bytes, limit);
     let t = seed.deserialize(&mut deserializer)?;
@@ -105,7 +105,7 @@ where
     T: DeserializeOwned,
 {
     if limit > crate::MAX_CONTAINER_DEPTH {
-        return Err(Error::NotSupported("limit exceeds the max allowed depth"));
+        return Err(Error::not_supported("limit exceeds the max allowed depth"));
     }
     let mut deserializer = Deserializer::from_reader(&mut reader, limit);
     let t = T::deserialize(&mut deserializer)?;
@@ -131,7 +131,7 @@ where
     for<'a> T: DeserializeSeed<'a, Value = V>,
 {
     if limit > crate::MAX_CONTAINER_DEPTH {
-        return Err(Error::NotSupported("limit exceeds the max allowed depth"));
+        return Err(Error::not_supported("limit exceeds the max allowed depth"));
     }
     let mut deserializer = Deserializer::from_reader(&mut reader, limit);
     let t = seed.deserialize(&mut deserializer)?;
@@ -223,7 +223,7 @@ trait BcsDeserializer<'de> {
         match byte {
             0 => Ok(false),
             1 => Ok(true),
-            _ => Err(Error::ExpectedBoolean),
+            _ => Err(Error::expected_boolean()),
         }
     }
 
@@ -288,22 +288,21 @@ trait BcsDeserializer<'de> {
                 if digit == 0 {
                     // We only accept canonical ULEB128 encodings, therefore the
                     // heaviest (and last) base-128 digit must be non-zero.
-                    return Err(Error::NonCanonicalUleb128Encoding);
+                    return Err(Error::non_canonical_uleb128());
                 }
                 // Decoded integer must not overflow.
-                return u32::try_from(value)
-                    .map_err(|_| Error::IntegerOverflowDuringUleb128Decoding);
+                return u32::try_from(value).map_err(|_| Error::uleb128_overflow());
             }
         }
         // Decoded integer must not overflow.
-        Err(Error::IntegerOverflowDuringUleb128Decoding)
+        Err(Error::uleb128_overflow())
     }
 
     #[inline]
     fn parse_length(&mut self) -> Result<usize> {
         let len = self.parse_u32_from_uleb128()? as usize;
         if len > crate::MAX_SEQUENCE_LENGTH {
-            return Err(Error::ExceededMaxLen(len));
+            return Err(Error::exceeded_max_len(len));
         }
         Ok(len)
     }
@@ -319,7 +318,7 @@ impl<R: Read> Deserializer<TeeReader<R>> {
 
     fn parse_string(&mut self) -> Result<String> {
         let vec = self.parse_vec()?;
-        String::from_utf8(vec).map_err(|_| Error::Utf8)
+        String::from_utf8(vec).map_err(|_| Error::utf8())
     }
 }
 
@@ -360,7 +359,7 @@ impl<'de, R: Read> BcsDeserializer<'de> for Deserializer<TeeReader<R>> {
     fn end(&mut self) -> Result<()> {
         let mut byte = [0u8; 1];
         match self.input.read_exact(&mut byte) {
-            Ok(_) => Err(Error::RemainingInput),
+            Ok(_) => Err(Error::remaining_input()),
             Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(()),
             Err(e) => Err(e.into()),
         }
@@ -377,14 +376,14 @@ impl<'de> BcsDeserializer<'de> for Deserializer<&'de [u8]> {
                 self.input = rest;
                 Ok(byte)
             }
-            None => Err(Error::Eof),
+            None => Err(Error::eof()),
         }
     }
 
     #[inline]
     fn fill_slice(&mut self, slice: &mut [u8]) -> Result<()> {
         if self.input.len() < slice.len() {
-            return Err(Error::Eof);
+            return Err(Error::eof());
         }
         let (head, tail) = self.input.split_at(slice.len());
         slice.copy_from_slice(head);
@@ -425,7 +424,7 @@ impl<'de> BcsDeserializer<'de> for Deserializer<&'de [u8]> {
         if self.input.is_empty() {
             Ok(())
         } else {
-            Err(Error::RemainingInput)
+            Err(Error::remaining_input())
         }
     }
 }
@@ -435,7 +434,7 @@ impl<'de> Deserializer<&'de [u8]> {
     fn parse_bytes(&mut self) -> Result<&'de [u8]> {
         let len = self.parse_length()?;
         if self.input.len() < len {
-            return Err(Error::Eof);
+            return Err(Error::eof());
         }
         let (slice, rest) = self.input.split_at(len);
         self.input = rest;
@@ -445,7 +444,7 @@ impl<'de> Deserializer<&'de [u8]> {
     #[inline]
     fn parse_string(&mut self) -> Result<&'de str> {
         let slice = self.parse_bytes()?;
-        std::str::from_utf8(slice).map_err(|_| Error::Utf8)
+        std::str::from_utf8(slice).map_err(|_| Error::utf8())
     }
 }
 
@@ -453,7 +452,7 @@ impl<R> Deserializer<R> {
     #[inline]
     fn enter_named_container(&mut self, name: &'static str) -> Result<()> {
         if self.max_remaining_depth == 0 {
-            return Err(Error::ExceededContainerDepthLimit(name));
+            return Err(Error::exceeded_container_depth(name));
         }
         self.max_remaining_depth -= 1;
         Ok(())
@@ -476,7 +475,7 @@ where
     where
         V: Visitor<'de>,
     {
-        Err(Error::NotSupported("deserialize_any"))
+        Err(Error::not_supported("deserialize_any"))
     }
 
     #[inline]
@@ -571,21 +570,21 @@ where
     where
         V: Visitor<'de>,
     {
-        Err(Error::NotSupported("deserialize_f32"))
+        Err(Error::not_supported("deserialize_f32"))
     }
 
     fn deserialize_f64<V>(self, _visitor: V) -> Result<V::Value>
     where
         V: Visitor<'de>,
     {
-        Err(Error::NotSupported("deserialize_f64"))
+        Err(Error::not_supported("deserialize_f64"))
     }
 
     fn deserialize_char<V>(self, _visitor: V) -> Result<V::Value>
     where
         V: Visitor<'de>,
     {
-        Err(Error::NotSupported("deserialize_char"))
+        Err(Error::not_supported("deserialize_char"))
     }
 
     #[inline]
@@ -630,7 +629,7 @@ where
         match byte {
             0 => visitor.visit_none(),
             1 => visitor.visit_some(self),
-            _ => Err(Error::ExpectedOption),
+            _ => Err(Error::expected_option()),
         }
     }
 
@@ -751,7 +750,7 @@ where
     where
         V: Visitor<'de>,
     {
-        Err(Error::NotSupported("deserialize_ignored_any"))
+        Err(Error::not_supported("deserialize_ignored_any"))
     }
 
     // BCS is not a human readable format
@@ -829,7 +828,7 @@ where
                 let (key_value, key_bytes) = self.de.next_key_seed(seed)?;
                 if let Some(previous_key_bytes) = &self.previous_key_bytes {
                     if previous_key_bytes.as_ref() >= key_bytes.as_ref() {
-                        return Err(Error::NonCanonicalMap);
+                        return Err(Error::non_canonical_map());
                     }
                 }
                 self.remaining = remaining;

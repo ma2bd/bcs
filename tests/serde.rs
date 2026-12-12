@@ -16,7 +16,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use bcs::{
     from_bytes, from_bytes_with_limit, from_reader, serialized_size, to_bytes, to_bytes_with_limit,
-    Error, MAX_CONTAINER_DEPTH, MAX_SEQUENCE_LENGTH,
+    Error, ErrorKind, MAX_CONTAINER_DEPTH, MAX_SEQUENCE_LENGTH,
 };
 
 /// A helper function to attempt deserialization via reader
@@ -265,12 +265,20 @@ proptest! {
 }
 
 #[test]
+fn test_error_size() {
+    assert_eq!(std::mem::size_of::<Error>(), std::mem::size_of::<usize>());
+}
+
+#[test]
 fn invalid_utf8() {
     let invalid_utf8 = vec![1, 0xFF];
-    assert_eq!(from_bytes::<String>(&invalid_utf8), Err(Error::Utf8));
+    assert_eq!(
+        from_bytes::<String>(&invalid_utf8),
+        Err(Error::new(ErrorKind::Utf8))
+    );
     assert_eq!(
         from_bytes_via_reader::<String>(&invalid_utf8),
-        Err(Error::Utf8)
+        Err(Error::new(ErrorKind::Utf8))
     );
 }
 
@@ -290,71 +298,74 @@ fn uleb_encoding_and_variant() {
     // Error comes from serde
     assert_eq!(
         from_bytes::<Test>(&invalid_variant),
-        Err(Error::Custom(
+        Err(Error::new(ErrorKind::Custom(
             "invalid value: integer `5`, expected variant index 0 <= i < 2".into()
-        ))
+        )))
     );
     assert_eq!(
         from_bytes_via_reader::<Test>(&invalid_variant),
-        Err(Error::Custom(
+        Err(Error::new(ErrorKind::Custom(
             "invalid value: integer `5`, expected variant index 0 <= i < 2".into()
-        ))
+        )))
     );
 
     let invalid_bytes = vec![0x80, 0x80, 0x80, 0x80];
     // Error is due to EOF.
-    assert_eq!(from_bytes::<Test>(&invalid_bytes), Err(Error::Eof));
+    assert_eq!(
+        from_bytes::<Test>(&invalid_bytes),
+        Err(Error::new(ErrorKind::Eof))
+    );
     assert_eq!(
         from_bytes_via_reader::<Test>(&invalid_bytes),
-        Err(Error::Eof)
+        Err(Error::new(ErrorKind::Eof))
     );
 
     let invalid_uleb = vec![0x80, 0x80, 0x80, 0x80, 0x80];
     // Error comes from uleb decoder because u32 are never that long.
     assert_eq!(
         from_bytes::<Test>(&invalid_uleb),
-        Err(Error::IntegerOverflowDuringUleb128Decoding)
+        Err(Error::new(ErrorKind::IntegerOverflowDuringUleb128Decoding))
     );
     assert_eq!(
         from_bytes_via_reader::<Test>(&invalid_uleb),
-        Err(Error::IntegerOverflowDuringUleb128Decoding)
+        Err(Error::new(ErrorKind::IntegerOverflowDuringUleb128Decoding))
     );
 
     let invalid_uleb = vec![0x80, 0x80, 0x80, 0x80, 0x1f];
     // Error comes from uleb decoder because we are truncating a larger integer into u32.
     assert_eq!(
         from_bytes::<Test>(&invalid_uleb),
-        Err(Error::IntegerOverflowDuringUleb128Decoding)
+        Err(Error::new(ErrorKind::IntegerOverflowDuringUleb128Decoding))
     );
     assert_eq!(
         from_bytes_via_reader::<Test>(&invalid_uleb),
-        Err(Error::IntegerOverflowDuringUleb128Decoding)
+        Err(Error::new(ErrorKind::IntegerOverflowDuringUleb128Decoding))
     );
 
     let invalid_uleb = vec![0x80, 0x80, 0x80, 0x80, 0x0f];
     // Error comes from Serde because ULEB integer is valid.
     assert_eq!(
         from_bytes::<Test>(&invalid_uleb),
-        Err(Error::Custom(
+        Err(Error::new(ErrorKind::Custom(
             "invalid value: integer `4026531840`, expected variant index 0 <= i < 2".into()
-        ))
+        )))
     );
     assert_eq!(
         from_bytes_via_reader::<Test>(&invalid_uleb),
-        Err(Error::Custom(
+        Err(Error::new(ErrorKind::Custom(
             "invalid value: integer `4026531840`, expected variant index 0 <= i < 2".into()
-        ))
+        )))
     );
 
     let invalid_uleb = vec![0x80, 0x80, 0x80, 0x00];
     // Uleb decoder must reject non-canonical forms.
     assert_eq!(
         from_bytes::<Test>(&invalid_uleb),
-        Err(Error::NonCanonicalUleb128Encoding)
+        Err(Error::new(ErrorKind::NonCanonicalUleb128Encoding))
     );
     assert_eq!(
         from_bytes_via_reader::<Test>(&invalid_uleb),
-        Err(Error::NonCanonicalUleb128Encoding)
+        Err(Error::new(ErrorKind::NonCanonicalUleb128Encoding))
     );
 }
 
@@ -363,11 +374,11 @@ fn invalid_option() {
     let invalid_option = vec![5, 0];
     assert_eq!(
         from_bytes::<Option<u8>>(&invalid_option),
-        Err(Error::ExpectedOption)
+        Err(Error::new(ErrorKind::ExpectedOption))
     );
     assert_eq!(
         from_bytes_via_reader::<Option<u8>>(&invalid_option),
-        Err(Error::ExpectedOption)
+        Err(Error::new(ErrorKind::ExpectedOption))
     );
 }
 
@@ -376,19 +387,19 @@ fn invalid_bool() {
     let invalid_bool = vec![9];
     assert_eq!(
         from_bytes::<bool>(&invalid_bool),
-        Err(Error::ExpectedBoolean)
+        Err(Error::new(ErrorKind::ExpectedBoolean))
     );
     assert_eq!(
         from_bytes_via_reader::<bool>(&invalid_bool),
-        Err(Error::ExpectedBoolean)
+        Err(Error::new(ErrorKind::ExpectedBoolean))
     );
 }
 
 #[test]
 fn sequence_too_long() {
     let seq = vec![0; MAX_SEQUENCE_LENGTH + 1];
-    match to_bytes(&seq).unwrap_err() {
-        Error::ExceededMaxLen(len) => assert_eq!(len, MAX_SEQUENCE_LENGTH + 1),
+    match to_bytes(&seq).unwrap_err().kind() {
+        ErrorKind::ExceededMaxLen(len) => assert_eq!(*len, MAX_SEQUENCE_LENGTH + 1),
         _ => panic!(),
     }
 }
@@ -407,8 +418,11 @@ fn variable_lengths() {
 #[test]
 fn sequence_not_long_enough() {
     let seq = vec![5, 1, 2, 3, 4]; // Missing 5th element
-    assert_eq!(from_bytes::<Vec<u8>>(&seq), Err(Error::Eof));
-    assert_eq!(from_bytes_via_reader::<Vec<u8>>(&seq), Err(Error::Eof));
+    assert_eq!(from_bytes::<Vec<u8>>(&seq), Err(Error::new(ErrorKind::Eof)));
+    assert_eq!(
+        from_bytes_via_reader::<Vec<u8>>(&seq),
+        Err(Error::new(ErrorKind::Eof))
+    );
 }
 
 #[test]
@@ -423,21 +437,21 @@ fn map_not_canonical() {
     let seq = vec![2, 5, 4];
     assert_eq!(
         from_bytes::<BTreeMap<u8, ()>>(&seq),
-        Err(Error::NonCanonicalMap)
+        Err(Error::new(ErrorKind::NonCanonicalMap))
     );
     assert_eq!(
         from_bytes_via_reader::<BTreeMap<u8, ()>>(&seq),
-        Err(Error::NonCanonicalMap)
+        Err(Error::new(ErrorKind::NonCanonicalMap))
     );
     // Make sure duplicate keys are rejected.
     let seq = vec![2, 5, 5];
     assert_eq!(
         from_bytes::<BTreeMap<u8, ()>>(&seq),
-        Err(Error::NonCanonicalMap)
+        Err(Error::new(ErrorKind::NonCanonicalMap))
     );
     assert_eq!(
         from_bytes_via_reader::<BTreeMap<u8, ()>>(&seq),
-        Err(Error::NonCanonicalMap)
+        Err(Error::new(ErrorKind::NonCanonicalMap))
     );
 }
 
@@ -463,10 +477,13 @@ fn by_default_btreesets_are_serialized_as_sequences() {
 #[test]
 fn leftover_bytes() {
     let seq = vec![5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]; // 5 extra elements
-    assert_eq!(from_bytes::<Vec<u8>>(&seq), Err(Error::RemainingInput));
+    assert_eq!(
+        from_bytes::<Vec<u8>>(&seq),
+        Err(Error::new(ErrorKind::RemainingInput))
+    );
     assert_eq!(
         from_bytes_via_reader::<Vec<u8>>(&seq),
-        Err(Error::RemainingInput)
+        Err(Error::new(ErrorKind::RemainingInput))
     );
 }
 
@@ -730,17 +747,17 @@ fn test_recursion_limit() {
     let l3 = List::integers(MAX_CONTAINER_DEPTH);
     assert_eq!(
         to_bytes(&l3),
-        Err(Error::ExceededContainerDepthLimit("List"))
+        Err(Error::new(ErrorKind::ExceededContainerDepthLimit("List")))
     );
     let mut b3 = vec![244, 1, 0, 0, 0, 0, 0, 0, 1];
     b3.extend(b2);
     assert_eq!(
         from_bytes::<List<usize>>(&b3),
-        Err(Error::ExceededContainerDepthLimit("List"))
+        Err(Error::new(ErrorKind::ExceededContainerDepthLimit("List")))
     );
     assert_eq!(
         from_bytes_via_reader::<List<usize>>(&b3),
-        Err(Error::ExceededContainerDepthLimit("List"))
+        Err(Error::new(ErrorKind::ExceededContainerDepthLimit("List")))
     );
 
     let b2_pair = to_bytes(&(&l2, &l2)).unwrap();
@@ -754,24 +771,26 @@ fn test_recursion_limit() {
     );
     assert_eq!(
         to_bytes(&(&l2, &l3)),
-        Err(Error::ExceededContainerDepthLimit("List"))
+        Err(Error::new(ErrorKind::ExceededContainerDepthLimit("List")))
     );
     assert_eq!(
         to_bytes(&(&l3, &l2)),
-        Err(Error::ExceededContainerDepthLimit("List"))
+        Err(Error::new(ErrorKind::ExceededContainerDepthLimit("List")))
     );
     assert_eq!(
         to_bytes(&(&l3, &l3)),
-        Err(Error::ExceededContainerDepthLimit("List"))
+        Err(Error::new(ErrorKind::ExceededContainerDepthLimit("List")))
     );
 
     // test customized limit
     let limit = 100;
-    let not_supported_err = Error::NotSupported("limit exceeds the max allowed depth");
+    let not_supported_err = Error::new(ErrorKind::NotSupported(
+        "limit exceeds the max allowed depth",
+    ));
     let l4 = List::integers(limit);
     assert_eq!(
         to_bytes_with_limit(&l4, limit),
-        Err(Error::ExceededContainerDepthLimit("List"))
+        Err(Error::new(ErrorKind::ExceededContainerDepthLimit("List")))
     );
     assert_eq!(
         to_bytes_with_limit(&l4, MAX_CONTAINER_DEPTH + 1),
@@ -780,7 +799,7 @@ fn test_recursion_limit() {
     let bytes = to_bytes_with_limit(&l4, limit + 1).unwrap();
     assert_eq!(
         from_bytes_with_limit::<List<usize>>(&bytes, limit),
-        Err(Error::ExceededContainerDepthLimit("List"))
+        Err(Error::new(ErrorKind::ExceededContainerDepthLimit("List")))
     );
     assert_eq!(from_bytes_with_limit(&bytes, limit + 1), Ok(l4));
     assert_eq!(
@@ -810,17 +829,17 @@ fn test_recursion_limit_enum() {
     let l3 = List::repeat(MAX_CONTAINER_DEPTH - 1, EnumA::ValueA);
     assert_eq!(
         to_bytes(&l3),
-        Err(Error::ExceededContainerDepthLimit("EnumA"))
+        Err(Error::new(ErrorKind::ExceededContainerDepthLimit("EnumA")))
     );
     let mut b3 = vec![0, 1];
     b3.extend(b2);
     assert_eq!(
         from_bytes::<List<EnumA>>(&b3),
-        Err(Error::ExceededContainerDepthLimit("EnumA"))
+        Err(Error::new(ErrorKind::ExceededContainerDepthLimit("EnumA")))
     );
     assert_eq!(
         from_bytes_via_reader::<List<EnumA>>(&b3),
-        Err(Error::ExceededContainerDepthLimit("EnumA"))
+        Err(Error::new(ErrorKind::ExceededContainerDepthLimit("EnumA")))
     );
 }
 

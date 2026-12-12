@@ -62,7 +62,7 @@ where
     T: ?Sized + Serialize,
 {
     if limit > crate::MAX_CONTAINER_DEPTH {
-        return Err(Error::NotSupported("limit exceeds the max allowed depth"));
+        return Err(Error::not_supported("limit exceeds the max allowed depth"));
     }
     let mut output = Vec::with_capacity(64);
     serialize_into_with_limit(&mut output, value, limit)?;
@@ -89,7 +89,7 @@ where
     T: ?Sized + Serialize,
 {
     if limit > crate::MAX_CONTAINER_DEPTH {
-        return Err(Error::NotSupported("limit exceeds the max allowed depth"));
+        return Err(Error::not_supported("limit exceeds the max allowed depth"));
     }
     let serializer = Serializer::new(&mut write, limit);
     value.serialize(serializer)
@@ -128,7 +128,7 @@ where
     T: ?Sized + Serialize,
 {
     if limit > crate::MAX_CONTAINER_DEPTH {
-        return Err(Error::NotSupported("limit exceeds the max allowed depth"));
+        return Err(Error::not_supported("limit exceeds the max allowed depth"));
     }
     let mut counter = WriteCounter(0);
     serialize_into_with_limit(&mut counter, value, limit)?;
@@ -186,7 +186,7 @@ where
     #[inline]
     fn output_seq_len(&mut self, len: usize) -> Result<()> {
         if len > crate::MAX_SEQUENCE_LENGTH {
-            return Err(Error::ExceededMaxLen(len));
+            return Err(Error::exceeded_max_len(len));
         }
         self.output_u32_as_uleb128(len as u32)
     }
@@ -194,7 +194,7 @@ where
     #[inline]
     fn enter_named_container(&mut self, name: &'static str) -> Result<()> {
         if self.max_remaining_depth == 0 {
-            return Err(Error::ExceededContainerDepthLimit(name));
+            return Err(Error::exceeded_container_depth(name));
         }
         self.max_remaining_depth -= 1;
         Ok(())
@@ -276,15 +276,15 @@ where
     }
 
     fn serialize_f32(self, _v: f32) -> Result<()> {
-        Err(Error::NotSupported("serialize_f32"))
+        Err(Error::not_supported("serialize_f32"))
     }
 
     fn serialize_f64(self, _v: f64) -> Result<()> {
-        Err(Error::NotSupported("serialize_f64"))
+        Err(Error::not_supported("serialize_f64"))
     }
 
     fn serialize_char(self, _v: char) -> Result<()> {
-        Err(Error::NotSupported("serialize_char"))
+        Err(Error::not_supported("serialize_char"))
     }
 
     // Just serialize the string as a raw byte array
@@ -366,7 +366,7 @@ where
             self.output_seq_len(len)?;
             Ok(self)
         } else {
-            Err(Error::MissingLen)
+            Err(Error::missing_len())
         }
     }
 
@@ -550,7 +550,7 @@ where
         T: ?Sized + Serialize,
     {
         if self.pending_key.is_some() {
-            return Err(Error::ExpectedMapValue);
+            return Err(Error::expected_map_value());
         }
 
         let start = self.buffer.len();
@@ -576,13 +576,13 @@ where
                 self.entries.push((key_start, key_end, self.buffer.len()));
                 Ok(())
             }
-            None => Err(Error::ExpectedMapKey),
+            None => Err(Error::expected_map_key()),
         }
     }
 
     fn end(mut self) -> Result<()> {
         if self.pending_key.is_some() {
-            return Err(Error::ExpectedMapValue);
+            return Err(Error::expected_map_value());
         }
         let buffer = &self.buffer;
         if self.entries.len() > 1 {
